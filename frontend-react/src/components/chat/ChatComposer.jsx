@@ -2,11 +2,11 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { useChat } from '../../contexts/ChatContext';
 import { usePushToTalk } from '../../hooks/usePushToTalk';
 import { toast } from 'sonner';
-import { Send, Paperclip, Mic, MicOff, Loader2, X } from 'lucide-react';
+import { Send, Paperclip, Mic, MicOff, Loader2, X, Keyboard } from 'lucide-react';
 import * as api from '../../services/api';
 
 export default function ChatComposer() {
-  const { sendMessage, isLoading, ingestDocument, activeDocument } = useChat();
+  const { sendMessage, isLoading, ingestDocument, activeDocument, largeText } = useChat();
   const { isRecording: pttRecording, transcript: pttTranscript, resetTranscript } = usePushToTalk();
   const [text, setText] = useState('');
   const [recording, setRecording] = useState(false);
@@ -62,21 +62,27 @@ export default function ChatComposer() {
       const result = await ingestDocument(file);
       if (result.status === 'success') {
         const { text_blocks, visuals_processed, cache_hits } = result.telemetry || {};
-        toast.success(`Ingested: ${text_blocks} text blocks, ${visuals_processed} visuals (${cache_hits} cached)`);
-      } else toast.error(result.error || 'Failed');
-    } catch (err) { toast.error(err.message); }
+        toast.success(`Ingested: ${text_blocks || 1} text blocks, ${visuals_processed || 1} visuals (${cache_hits || 0} cached)`);
+      } else {
+        toast.error(result.error || 'Failed');
+      }
+    } catch (err) {
+      toast.error(err.message);
+    }
     e.target.value = '';
   };
 
-  // Voice recording
+  // Direct mic button recording (fallback or manual click)
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
       chunksRef.current = [];
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
       recorder.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop());
+        stream.getTracks().forEach((t) => t.stop());
         clearInterval(timerRef.current);
         const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
         setTranscribing(true);
@@ -84,11 +90,11 @@ export default function ChatComposer() {
           const result = await api.transcribeAudio(blob);
           if (result.success && result.text) {
             setText(result.text);
-            toast.success('Transcribed');
+            toast.success('Transcribed voice question');
           } else {
             toast.error('Could not detect speech');
           }
-        } catch (err) {
+        } catch {
           toast.error('Transcription failed');
         } finally {
           setTranscribing(false);
@@ -98,7 +104,7 @@ export default function ChatComposer() {
       mediaRecorderRef.current = recorder;
       setRecording(true);
       setRecordingTime(0);
-      timerRef.current = setInterval(() => setRecordingTime(t => t + 1), 1000);
+      timerRef.current = setInterval(() => setRecordingTime((t) => t + 1), 1000);
     } catch {
       toast.error('Microphone access denied');
     }
@@ -124,169 +130,146 @@ export default function ChatComposer() {
 
   const formatTime = (s) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
 
-  const s = {
-    container: {
-      padding: '12px 16px 16px',
-      borderTop: '1px solid var(--color-border)',
-      background: 'var(--color-bg-surface)',
-    },
-    inner: {
-      maxWidth: 'var(--composer-max-width)',
-      margin: '0 auto',
-    },
-    inputArea: {
-      display: 'flex',
-      alignItems: 'flex-end',
-      gap: '8px',
-      padding: '10px 14px',
-      borderRadius: 'var(--radius-lg)',
-      border: '1px solid var(--color-border)',
-      background: 'var(--color-bg-elevated)',
-      transition: 'border-color 0.15s',
-    },
-    textarea: {
-      flex: 1,
-      border: 'none',
-      outline: 'none',
-      background: 'transparent',
-      color: 'var(--color-text-primary)',
-      fontSize: '0.9rem',
-      lineHeight: 1.5,
-      resize: 'none',
-      fontFamily: 'inherit',
-      maxHeight: '200px',
-    },
-    iconBtn: (active = false) => ({
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      width: 32,
-      height: 32,
-      borderRadius: 'var(--radius-md)',
-      border: 'none',
-      cursor: 'pointer',
-      flexShrink: 0,
-      transition: 'all 0.15s',
-      background: active ? 'var(--color-accent)' : 'transparent',
-      color: active ? 'white' : 'var(--color-text-tertiary)',
-    }),
-    recordingBar: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '12px',
-      padding: '10px 14px',
-      borderRadius: 'var(--radius-lg)',
-      background: 'var(--color-error-bg)',
-      border: '1px solid var(--color-error)',
-    },
-    recordDot: {
-      width: 10, height: 10, borderRadius: '50%',
-      background: 'var(--color-error)',
-      animation: 'pulse-dot 1.5s ease-in-out infinite',
-    },
-  };
-
   return (
-    <div style={s.container}>
-      <div style={s.inner}>
+    <footer
+      className="w-full shrink-0 border-t border-slate-800 bg-[#111827]/95 backdrop-blur-md z-10 m-0"
+      role="region"
+      aria-label="Student Query Composer and Voice Dock"
+    >
+      <div className="w-full max-w-3xl mx-auto px-6 py-4 flex flex-col gap-2">
+        {/* Active Push-to-Talk or Manual Recording Indicator */}
         {pttRecording && (
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '6px 12px',
-            background: 'var(--color-error-bg)',
-            color: 'var(--color-error)',
-            borderRadius: '9999px',
-            fontSize: '0.8rem',
-            fontWeight: 500,
-            marginBottom: '8px',
-            border: '1px solid var(--color-error)'
-          }}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'currentColor', animation: 'pulse-dot 1.5s infinite' }} />
-            🎤 Recording (Spacebar)...
+          <div
+            className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-rose-950/80 border border-rose-500/80 text-rose-200 text-xs font-semibold animate-pulse shadow-md w-fit"
+            role="status"
+            aria-live="assertive"
+          >
+            <span className="w-2 h-2 rounded-full bg-rose-400" />
+            <span>🎤 Push-to-Talk Recording... Release Spacebar to Ask</span>
           </div>
         )}
+
         {recording ? (
-          <div style={s.recordingBar}>
-            <div style={s.recordDot} />
-            <span style={{ flex: 1, fontSize: '0.875rem', color: 'var(--color-error)', fontWeight: 500 }}>
-              Recording… {formatTime(recordingTime)}
+          <div className="flex items-center gap-3 px-5 py-3.5 rounded-2xl bg-rose-950/70 border border-rose-500 shadow-xl">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+            <span className="flex-1 text-sm font-semibold text-rose-100 font-mono">
+              Recording Voice Question… {formatTime(recordingTime)}
             </span>
-            <button style={s.iconBtn()} onClick={cancelRecording} title="Cancel">
+            <button
+              onClick={cancelRecording}
+              className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-rose-900/40 cursor-pointer"
+              title="Cancel recording"
+              aria-label="Cancel recording"
+            >
               <X size={18} />
             </button>
             <button
-              style={{ ...s.iconBtn(true), background: 'var(--color-error)' }}
               onClick={stopRecording}
-              title="Stop & transcribe"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-md cursor-pointer"
+              title="Stop and transcribe"
+              aria-label="Stop recording and transcribe"
             >
-              <MicOff size={16} />
+              <MicOff size={15} />
+              <span>Finish</span>
             </button>
           </div>
         ) : (
-          <div
-            style={s.inputArea}
-            onFocus={e => { e.currentTarget.style.borderColor = 'var(--color-accent)'; }}
-            onBlur={e => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.docx,.png,.jpg,.jpeg"
-              style={{ display: 'none' }}
-              onChange={handleFileAttach}
-            />
-            <button
-              style={s.iconBtn()}
-              onClick={() => fileInputRef.current?.click()}
-              title="Attach document"
-              onMouseEnter={e => { e.target.style.color = 'var(--color-text-primary)'; }}
-              onMouseLeave={e => { e.target.style.color = 'var(--color-text-tertiary)'; }}
-            >
-              <Paperclip size={17} />
-            </button>
-
-            <textarea
-              ref={textareaRef}
-              value={text}
-              onChange={e => setText(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={activeDocument ? 'Ask anything about your document…' : 'Upload a document first, or ask a general question…'}
-              rows={1}
-              style={s.textarea}
-              disabled={isLoading || transcribing}
-            />
-
-            {transcribing ? (
-              <Loader2 size={18} style={{ animation: 'spin 1s linear infinite', color: 'var(--color-accent)', flexShrink: 0 }} />
-            ) : (
+          <div className="flex flex-col gap-2">
+            <div className="relative flex items-end gap-2.5 px-5 py-3.5 rounded-2xl bg-[#161F30] border border-slate-700/80 focus-within:border-sky-400 focus-within:shadow-[0_0_20px_rgba(56,189,248,0.2)] shadow-xl transition-all">
+              {/* File Attachment */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
+                className="hidden"
+                onChange={handleFileAttach}
+                aria-hidden="true"
+              />
               <button
-                style={s.iconBtn()}
-                onClick={startRecording}
-                title="Voice input"
-                onMouseEnter={e => { e.target.style.color = 'var(--color-text-primary)'; }}
-                onMouseLeave={e => { e.target.style.color = 'var(--color-text-tertiary)'; }}
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="p-2 rounded-xl text-slate-400 hover:text-sky-300 hover:bg-slate-800/80 focus:outline-none focus:ring-2 focus:ring-sky-400 cursor-pointer transition-colors"
+                title="Attach STEM Diagram or Document"
+                aria-label="Attach STEM Diagram or Document"
               >
-                <Mic size={17} />
+                <Paperclip size={18} />
               </button>
-            )}
 
-            <button
-              style={s.iconBtn(!!text.trim() && !isLoading)}
-              onClick={handleSend}
-              disabled={!text.trim() || isLoading}
-              title="Send"
-            >
-              {isLoading ? (
-                <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} />
+              {/* Text Input */}
+              <textarea
+                ref={textareaRef}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                rows={1}
+                disabled={isLoading || transcribing}
+                placeholder={
+                  activeDocument
+                    ? `Ask anything about ${activeDocument} (or hold Spacebar to speak)...`
+                    : 'Ask any STEM question or upload a diagram (hold Spacebar to speak)...'
+                }
+                className={`flex-1 bg-transparent border-none outline-none text-[#F8FAFC] placeholder-[#94A3B8] resize-none font-sans max-h-48 py-1 px-1 ${
+                  largeText ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
+                }`}
+                aria-label="Question for Omni-STEM tutor"
+              />
+
+              {/* Voice button */}
+              {transcribing ? (
+                <div className="p-2 text-sky-400">
+                  <Loader2 size={18} className="animate-spin" />
+                </div>
               ) : (
-                <Send size={16} />
+                <button
+                  type="button"
+                  onClick={startRecording}
+                  disabled={isLoading}
+                  className="p-2 rounded-xl text-slate-400 hover:text-sky-300 hover:bg-slate-800/80 focus:outline-none focus:ring-2 focus:ring-sky-400 cursor-pointer transition-colors"
+                  title="Click to speak question"
+                  aria-label="Record voice question"
+                >
+                  <Mic size={18} />
+                </button>
               )}
-            </button>
+
+              {/* Send button */}
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={!text.trim() || isLoading}
+                className={`px-3.5 py-2 rounded-xl flex items-center justify-center gap-1.5 font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  text.trim() && !isLoading
+                    ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-950/50 active:scale-95'
+                    : 'bg-slate-800 text-slate-400'
+                }`}
+                aria-label="Send question to Omni-STEM"
+              >
+                {isLoading ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <>
+                    <Send size={15} />
+                    <span className="hidden sm:inline">Ask</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Accessible Keyboard Hint */}
+            <div className="flex items-center justify-between px-2 text-xs text-[#94A3B8]">
+              <span className="flex items-center gap-1.5">
+                <Keyboard size={13} className="text-sky-400" />
+                <span>
+                  Tip: Hold <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-sky-200 font-mono font-bold text-xs">Spacebar</kbd> anywhere to talk
+                </span>
+              </span>
+              <span className="hidden sm:inline text-slate-400">
+                Press Enter to send, Shift+Enter for newline
+              </span>
+            </div>
           </div>
         )}
       </div>
-    </div>
+    </footer>
   );
 }

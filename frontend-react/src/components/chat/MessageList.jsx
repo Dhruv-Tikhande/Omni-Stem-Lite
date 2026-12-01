@@ -4,11 +4,12 @@ import TypingIndicator from './TypingIndicator';
 
 export default function MessageList({ messages, isLoading }) {
   return (
-    <div style={{ padding: '20px 0', maxWidth: 'var(--message-max-width)', margin: '0 auto', width: '100%' }}>
+    <div className="w-full flex flex-col gap-2 py-2">
       {messages.map((msg, idx) => (
         <div
           key={idx}
-          style={{ animation: 'fadeIn 0.3s ease', animationFillMode: 'both', animationDelay: `${Math.min(idx * 0.03, 0.3)}s` }}
+          className="w-full animate-fade-in"
+          style={{ animationDelay: `${Math.min(idx * 0.03, 0.3)}s` }}
         >
           {msg.role === 'user' ? (
             <UserMessage content={msg.content} index={idx} />
@@ -18,6 +19,7 @@ export default function MessageList({ messages, isLoading }) {
               latency={msg.latency}
               isError={msg.isError}
               isLatest={idx === messages.length - 1}
+              autoPlayAudio={msg.autoPlayAudio}
             />
           )}
         </div>

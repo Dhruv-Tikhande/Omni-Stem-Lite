@@ -10,9 +10,13 @@ export const usePushToTalk = () => {
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const streamRef = useRef(null);
+  const isRecordingRef = useRef(false);
   const { announce } = useAccessibility();
 
   const startRecording = useCallback(async () => {
+    // Immediately stop any currently playing TTS audio the instant recording starts
+    window.dispatchEvent(new CustomEvent('omnistem-stop-tts'));
+    if (isRecordingRef.current) return;
     try {
       setError(null);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -60,7 +64,6 @@ export const usePushToTalk = () => {
           const data = await response.json();
           if (data.success && data.text) {
             announce("Transcription complete.");
-            // Append or set the transcript
             setTranscript(prev => prev ? `${prev} ${data.text}` : data.text);
           } else if (data.error) {
             throw new Error(data.error);
@@ -74,21 +77,41 @@ export const usePushToTalk = () => {
       };
 
       mediaRecorder.start();
+      isRecordingRef.current = true;
       setIsRecording(true);
+      window.dispatchEvent(new CustomEvent('omnistem-ptt-state', { detail: { isRecording: true } }));
     } catch (err) {
       console.error('Microphone error:', err);
       announce("Error accessing microphone.");
       playError(); // Trigger error cue for permission denied
       setError('Microphone access denied or unavailable.');
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      window.dispatchEvent(new CustomEvent('omnistem-ptt-state', { detail: { isRecording: false } }));
     }
-  }, []);
+  }, [announce]);
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
       mediaRecorderRef.current.stop();
-      setIsRecording(false);
     }
+    isRecordingRef.current = false;
+    setIsRecording(false);
+    window.dispatchEvent(new CustomEvent('omnistem-ptt-state', { detail: { isRecording: false } }));
   }, []);
+
+  // Listen for programmatic toggle events from NeonVoiceOrb click
+  useEffect(() => {
+    const handleToggle = () => {
+      if (isRecordingRef.current) {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    };
+    window.addEventListener('omnistem-toggle-mic', handleToggle);
+    return () => window.removeEventListener('omnistem-toggle-mic', handleToggle);
+  }, [startRecording, stopRecording]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -100,6 +123,9 @@ export const usePushToTalk = () => {
       
       // We only care about the spacebar
       if (event.code === 'Space') {
+        // Stop any active TTS audio the exact millisecond Spacebar is pressed
+        window.dispatchEvent(new CustomEvent('omnistem-stop-tts'));
+
         // CRITICAL SAFEGUARD: Prevent rapid re-firing if key is held down
         if (event.repeat) return; 
         
@@ -142,5 +168,5 @@ export const usePushToTalk = () => {
     setError(null);
   }, []);
 
-  return { isRecording, transcript, error, resetTranscript };
+  return { isRecording, transcript, error, resetTranscript, startRecording, stopRecording };
 };

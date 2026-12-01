@@ -2,6 +2,8 @@ import os
 import json
 import time
 import datetime
+from dotenv import load_dotenv
+load_dotenv()
 from groq import Groq
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -9,7 +11,7 @@ CHATS_DIR = os.path.join(BASE_DIR, "chats")
 LAYOUT_CACHE_DIR = os.path.join(BASE_DIR, "layout_cache")
 
 GROQ_MODEL = "openai/gpt-oss-20b"
-_groq_client = Groq(api_key=os.environ["GROQ_API_KEY"])
+_groq_client = Groq(api_key=os.environ.get("GROQ_API_KEY", ""))
 
 SYSTEM_PROMPT = """You are the Reasoning & Explanation Engine of OMNI STEM, an accessibility
 tutor for visually impaired STEM students.
@@ -412,7 +414,7 @@ def _build_master_prompt(user_query: str, context_block: str, session_history: l
 # Groq Text Call
 # ─────────────────────────────────────────────────────────────────────────────
 def _call_groq_text(messages: list) -> str:
-    print(f"  → Calling Groq: {GROQ_MODEL}")
+    print(f"  -> Calling Groq: {GROQ_MODEL}")
     completion = _groq_client.chat.completions.create(
         model=GROQ_MODEL,
         messages=messages,
@@ -430,7 +432,7 @@ def generate_accessible_response(session_id: str, user_query: str) -> dict:
     """
     Main entry point called by /api/chat.
     Returns: {'response', 'context_found', 'latency_seconds'}
-    Also persists the conversation turn to the session file.
+    Also persists the conversation turn to the session file and FAISS vector memory.
     """
     start = time.time()
     print(f"\n[ReasoningEngine] Session: {session_id} | Query: {user_query}")
@@ -439,16 +441,41 @@ def generate_accessible_response(session_id: str, user_query: str) -> dict:
     session_history = session_data.get("messages", [])
     context_found = bool(session_data.get("documents"))
 
+    # ── Pathway A: Dense FAISS Vector RAG Semantic Retrieval ─────────
+    semantic_chunks = []
+    mem_engine = None
+    try:
+        try:
+            from memory_engine import get_memory_engine
+        except ImportError:
+            from backend.memory_engine import get_memory_engine
+
+        mem_engine = get_memory_engine()
+        semantic_chunks = mem_engine.retrieve_context(user_query, session_id=session_id, top_k=2)
+    except Exception as e:
+        print(f"  [FAISS RAG] Semantic retrieval warning (non-fatal): {e}")
+        semantic_chunks = []
+
     context_block = _build_context_block(session_data)
+
+    # Append FAISS semantic chunks to context_block if found
+    if semantic_chunks:
+        faiss_lines = ["\n[FAISS Vector RAG — Top-k Retrieved Semantic Context]"]
+        for idx, chunk in enumerate(semantic_chunks, 1):
+            faiss_lines.append(f"  - Match {idx}: {chunk}")
+        faiss_block = "\n".join(faiss_lines)
+        context_block = f"{context_block}\n{faiss_block}" if context_block.strip() else faiss_block.strip()
+        context_found = True
+
     categories    = _detect_categories(session_data)
     messages_payload = _build_master_prompt(user_query, context_block, session_history)
 
-    print(f"  → Context found: {context_found} | Categories: {categories or {'none'}}")
-    print(f"  → Payload: {len(messages_payload)} messages → Groq...")
+    print(f"  -> Context found: {context_found} | Categories: {categories or {'none'}}")
+    print(f"  -> Payload: {len(messages_payload)} messages -> Groq...")
 
     try:
         ai_response = _call_groq_text(messages_payload)
-        print("  → Groq OK.")
+        print("  -> Groq OK.")
     except Exception as e:
         ai_response = (
             f"I'm sorry — an unexpected error occurred while generating a "
@@ -458,8 +485,17 @@ def generate_accessible_response(session_id: str, user_query: str) -> dict:
     # Persist conversation turn to session file
     _append_messages(session_id, user_query, ai_response)
 
+    # ── Pathway A: Persist conversation turn into FAISS Vector Memory ──
+    try:
+        if mem_engine is not None:
+            mem_engine.store_interaction(session_id, user_query, ai_response)
+            chunk_count = len(semantic_chunks)
+            print(f" -> [FAISS RAG] Retrieved {chunk_count} semantic chunks & indexed turn (IndexFlatL2-384).")
+    except Exception as e:
+        print(f"  [FAISS RAG] Store interaction warning (non-fatal): {e}")
+
     latency = round(time.time() - start, 2)
-    print(f"  → Total latency: {latency}s")
+    print(f"  -> Total latency: {latency}s")
 
     return {
         "response":        ai_response,
@@ -476,6 +512,6 @@ if __name__ == "__main__":
         session_id="default",
         user_query="What does this chart show and what are the values?"
     )
-    print("\n🤖 AI OUTPUT:")
+    print("\n[AI OUTPUT]:")
     print(result["response"])
     print(f"\nContext found: {result['context_found']} | Latency: {result['latency_seconds']}s")

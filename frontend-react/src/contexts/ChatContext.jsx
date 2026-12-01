@@ -5,6 +5,7 @@ import * as api from '../services/api';
 const ChatContext = createContext();
 
 const STORAGE_KEY = 'omni-stem-session-id';
+const LARGE_TEXT_KEY = 'omni-stem-large-text';
 
 export function ChatProvider({ children }) {
   const [sessionId, setSessionId] = useState(() => {
@@ -15,9 +16,40 @@ export function ChatProvider({ children }) {
   const [sessions, setSessions] = useState([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [activeDocument, setActiveDocument] = useState(null);
+  const [activePreviewUrl, setActivePreviewUrl] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isIngesting, setIsIngesting] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [largeText, setLargeText] = useState(() => {
+    try { return localStorage.getItem(LARGE_TEXT_KEY) === 'true'; }
+    catch { return false; }
+  });
   const abortRef = useRef(null);
+
+  // Sync large text setting to DOM for global CSS access
+  useEffect(() => {
+    if (largeText) {
+      document.documentElement.setAttribute('data-large-text', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-large-text');
+    }
+    try { localStorage.setItem(LARGE_TEXT_KEY, String(largeText)); } catch {}
+  }, [largeText]);
+
+  const toggleLargeText = useCallback(() => {
+    setLargeText(prev => !prev);
+  }, []);
+
+  // Listen to custom window TTS state events as well
+  useEffect(() => {
+    const handleTtsState = (e) => {
+      if (typeof e.detail?.isSpeaking === 'boolean') {
+        setIsSpeaking(e.detail.isSpeaking);
+      }
+    };
+    window.addEventListener('omnistem-tts-state', handleTtsState);
+    return () => window.removeEventListener('omnistem-tts-state', handleTtsState);
+  }, []);
 
   // Persist sessionId
   useEffect(() => {
@@ -46,6 +78,7 @@ export function ChatProvider({ children }) {
       setSessionId(sid);
       setMessages(data.messages || []);
       setActiveDocument(data.title && data.title !== 'New Chat' ? data.title : null);
+      setActivePreviewUrl(null);
     } catch (err) {
       console.error('Failed to load session:', err);
     }
@@ -57,6 +90,7 @@ export function ChatProvider({ children }) {
     setSessionId(newId);
     setMessages([]);
     setActiveDocument(null);
+    setActivePreviewUrl(null);
   }, []);
 
   // Delete session
@@ -87,6 +121,14 @@ export function ChatProvider({ children }) {
   const ingestDocument = useCallback(async (file) => {
     setIsIngesting(true);
     try {
+      // If it is an image, generate a local blob preview URL for immediate high-contrast display
+      if (file.type?.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+        try {
+          const previewUrl = URL.createObjectURL(file);
+          setActivePreviewUrl(previewUrl);
+        } catch {}
+      }
+
       const result = await api.ingestDocument(file, sessionId);
       if (result.status === 'success') {
         const { text_blocks, visuals_processed, cache_hits } = result.telemetry || {};
@@ -117,6 +159,7 @@ export function ChatProvider({ children }) {
         content: data.response,
         latency: data.latency_seconds,
         contextFound: data.context_found,
+        autoPlayAudio: true,
       };
       setMessages(prev => [...prev, assistantMsg]);
       await refreshSessions();
@@ -149,6 +192,7 @@ export function ChatProvider({ children }) {
         content: data.response,
         latency: data.latency_seconds,
         contextFound: data.context_found,
+        autoPlayAudio: true,
       };
       setMessages(prev => [...prev, assistantMsg]);
     } catch (err) {
@@ -165,6 +209,13 @@ export function ChatProvider({ children }) {
     sessions,
     sessionsLoading,
     activeDocument,
+    activePreviewUrl,
+    setActivePreviewUrl,
+    isSpeaking,
+    setIsSpeaking,
+    largeText,
+    setLargeText,
+    toggleLargeText,
     isLoading,
     isIngesting,
     newChat,

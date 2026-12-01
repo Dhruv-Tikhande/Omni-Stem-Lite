@@ -1,0 +1,197 @@
+{
+    "educational_interpretation": {
+        "concepts": [
+            "Precision",
+            "True Positives (TP)",
+            "False Positives (FP)"
+        ],
+        "interpretations": [
+            "The image displays the mathematical formula for Precision, a common metric in binary classification and information retrieval.",
+            "TP represents True Positives.",
+            "FP represents False Positives."
+        ],
+        "present": true
+    },
+    "graph_data": {
+        "graph_type": null,
+        "observations": [],
+        "present": false,
+        "series": [],
+        "title": null,
+        "x_axis": null,
+        "y_axis": null
+    },
+    "image_metadata": {
+        "caption": null,
+        "educational_context": "Likely from a textbook, lecture slide, or educational material related to machine learning, statistics, or information retrieval.",
+        "image_completeness": {
+            "missing_information": null,
+            "status": "complete"
+        },
+        "image_quality": {
+            "blur": false,
+            "cropping": false,
+            "occlusion": false,
+            "overall": "high",
+            "text_readability": "high"
+        },
+        "image_type": [
+            "equation",
+            "textbook_content"
+        ],
+        "stem_domain": [
+            "Mathematics",
+            "Computer Science"
+        ],
+        "subdomain": [
+            "Statistics",
+            "Machine Learning"
+        ],
+        "title": null,
+        "topic": "Classification Metrics"
+    },
+    "mathematical_content": {
+        "equations": [
+            "Precision = \\frac{TP}{TP + FP}"
+        ],
+        "notes": [
+            "The equation is rendered in a standard serif font, typical of LaTeX or similar typesetting systems."
+        ],
+        "present": true,
+        "symbols": [
+            "=",
+            "+",
+            "/"
+        ],
+        "units": [],
+        "variables": [
+            "Precision",
+            "TP",
+            "FP"
+        ]
+    },
+    "objects": [
+        {
+            "bounding_box": null,
+            "description": "The word 'Precision' in a serif font.",
+            "id": "text_01",
+            "label": "Precision",
+            "properties": [],
+            "source": "direct_observation",
+            "type": "text",
+            "uncertainty": null,
+            "units": [],
+            "values": []
+        },
+        {
+            "bounding_box": null,
+            "description": "The equals sign.",
+            "id": "text_02",
+            "label": "=",
+            "properties": [],
+            "source": "direct_observation",
+            "type": "symbol",
+            "uncertainty": null,
+            "units": [],
+            "values": []
+        },
+        {
+            "bounding_box": null,
+            "description": "The numerator of the fraction, consisting of the letters 'TP'.",
+            "id": "text_03",
+            "label": "TP",
+            "properties": [],
+            "source": "direct_observation",
+            "type": "text",
+            "uncertainty": null,
+            "units": [],
+            "values": []
+        },
+        {
+            "bounding_box": null,
+            "description": "The denominator of the fraction, consisting of 'TP + FP'.",
+            "id": "text_04",
+            "label": "TP + FP",
+            "properties": [],
+            "source": "direct_observation",
+            "type": "text",
+            "uncertainty": null,
+            "units": [],
+            "values": []
+        }
+    ],
+    "process_information": {
+        "present": false,
+        "sequence": [],
+        "steps": []
+    },
+    "reading_order": [
+        "text_01",
+        "text_02",
+        "text_03",
+        "text_04"
+    ],
+    "relationships": [
+        {
+            "direction": null,
+            "evidence": "The layout of the equation shows 'Precision' on the left, followed by an equals sign, and then a fraction.",
+            "relationship": "represents",
+            "source": "text_01",
+            "target": "text_02"
+        },
+        {
+            "direction": null,
+            "evidence": "The fraction bar visually separates the numerator 'TP' from the denominator 'TP + FP'.",
+            "relationship": "is_part_of",
+            "source": "text_03",
+            "target": "text_04"
+        }
+    ],
+    "schema_version": "1.0",
+    "spatial_information": [
+        {
+            "evidence": "The word 'Precision' is to the left of the equals sign.",
+            "reference": "text_02",
+            "relation": "left_of",
+            "subject": "text_01"
+        },
+        {
+            "evidence": "The term 'TP' is positioned above the fraction bar.",
+            "reference": "text_04",
+            "relation": "above",
+            "subject": "text_03"
+        }
+    ],
+    "summary": {
+        "main_concept": "The image shows the formula for Precision, defined as the ratio of True Positives (TP) to the sum of True Positives and False Positives (TP + FP).",
+        "purpose": "To define the mathematical formula for the Precision metric.",
+        "what_is_shown": "A single mathematical equation on a white background."
+    },
+    "table_data": {
+        "headers": [],
+        "notes": [],
+        "present": false,
+        "rows": [],
+        "title": null
+    },
+    "text_content": [
+        {
+            "bounding_box": null,
+            "content": "Precision = TP / (TP + FP)",
+            "id": "text_01",
+            "readability": "clear",
+            "reading_order_index": 1,
+            "source": "direct_observation",
+            "type": "equation",
+            "uncertainty": null
+        }
+    ],
+    "uncertainties": [],
+    "visual_information": {
+        "highlighting": [],
+        "meaningful_colors": [],
+        "orientation": [],
+        "other_meaningful_visual_features": [],
+        "shapes": []
+    }
+}

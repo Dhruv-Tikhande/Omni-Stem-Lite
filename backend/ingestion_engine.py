@@ -148,6 +148,23 @@ def ingest_document(file_path: str, colab_url: str, session_id: str = "default")
     else:
         raise ValueError(f"Unsupported file format: {filename}")
 
+    # ── Pathway A: Index textbook prose into FAISS Dense Vector RAG ──
+    if text_content and text_content.strip():
+        try:
+            try:
+                from memory_engine import get_memory_engine
+            except ImportError:
+                from backend.memory_engine import get_memory_engine
+
+            chunks_indexed = get_memory_engine().index_document_text(
+                session_id=session_id,
+                doc_name=os.path.basename(file_path),
+                full_text=text_content
+            )
+            print(f"  -> [FAISS RAG] Ingestion indexed {chunks_indexed} semantic chunks into vector store.")
+        except Exception as e:
+            print(f"  [FAISS RAG] Document vector indexing warning (non-fatal): {e}")
+
     visual_hashes = []
     
     # Telemetry tracking
@@ -164,7 +181,8 @@ def ingest_document(file_path: str, colab_url: str, session_id: str = "default")
         
         visual_hashes.append({
             "hash": md5_hash,
-            "page_or_index": page_or_index
+            "page_or_index": page_or_index,
+            "image_filename": os.path.basename(img_path)
         })
         
         cache_path = os.path.join(LAYOUT_CACHE_DIR, f"{md5_hash}.json")
@@ -203,3 +221,69 @@ def ingest_document(file_path: str, colab_url: str, session_id: str = "default")
     save_to_session(session_id, os.path.basename(file_path), text_content, visual_hashes)
 
     return telemetry
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Asset Cleanup Helper (called when a chat session is deleted)
+# ─────────────────────────────────────────────────────────────────────────────
+def _collect_session_image_filenames(session_data: dict) -> set:
+    """Return all image filenames in ASSETS_DIR associated with a session dict."""
+    filenames = set()
+    if not isinstance(session_data, dict):
+        return filenames
+
+    available_assets = set(os.listdir(ASSETS_DIR)) if os.path.isdir(ASSETS_DIR) else set()
+
+    for doc_name, doc_data in session_data.get("documents", {}).items():
+        if not isinstance(doc_data, dict):
+            continue
+
+        for item in doc_data.get("visual_hashes", []):
+            if isinstance(item, dict) and item.get("image_filename"):
+                filenames.add(os.path.basename(item["image_filename"]))
+
+        # Fallback for sessions created before image_filename was recorded
+        if doc_name in available_assets:
+            filenames.add(doc_name)
+        pdf_prefix = f"{doc_name}_p"
+        docx_prefix = f"{doc_name}_i"
+        for asset in available_assets:
+            if asset.startswith(pdf_prefix) or asset.startswith(docx_prefix):
+                filenames.add(asset)
+
+    return filenames
+
+
+def cleanup_session_assets(session_data: dict) -> list:
+    """
+    Delete images in temp_assets/ belonging to a deleted chat session,
+    skipping any image still referenced by other remaining sessions.
+    """
+    candidate_files = _collect_session_image_filenames(session_data)
+    if not candidate_files or not os.path.isdir(ASSETS_DIR):
+        return []
+
+    referenced_elsewhere = set()
+    if os.path.isdir(CHATS_DIR):
+        for filename in os.listdir(CHATS_DIR):
+            if not filename.endswith(".json"):
+                continue
+            path = os.path.join(CHATS_DIR, filename)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    other_data = json.load(f)
+                referenced_elsewhere.update(_collect_session_image_filenames(other_data))
+            except Exception:
+                continue
+
+    removed = []
+    for asset_name in sorted(candidate_files - referenced_elsewhere):
+        asset_path = os.path.join(ASSETS_DIR, asset_name)
+        if os.path.isfile(asset_path):
+            try:
+                os.remove(asset_path)
+                removed.append(asset_name)
+            except OSError as e:
+                print(f"⚠️ Failed to remove asset {asset_path}: {e}")
+
+    return removed

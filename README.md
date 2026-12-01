@@ -1,144 +1,114 @@
-# Omni-STEM Lite 🔬
+# Omni-STEM Lite
 
-> **An AI-powered STEM accessibility assistant for visually impaired students.**
-> Upload documents, diagrams, or images — ask questions in text or voice — and get spoken-language explanations grounded in your material.
+> **An AI-powered STEM accessibility assistant for visually impaired students.**  
+> Upload documents, diagrams, or images — ask questions via text or Push-to-Talk voice — and get spoken-language explanations grounded in your material.
 
 ---
 
 ## Overview
 
-Omni-STEM Lite is a full-stack AI application that bridges the gap between complex STEM materials (circuit diagrams, biology charts, physics graphs, math equations) and students who cannot see them. It uses a **two-stage AI pipeline** — a vision extraction engine followed by a reasoning/explanation engine — to produce accurate, hallucination-resistant, pedagogically useful responses.
+Omni-STEM Lite is a full-stack AI accessibility tutoring application designed for visually impaired STEM students. It bridges the gap between complex visual STEM materials (circuit diagrams, biology illustrations, physics graphs, math equations, tables) and students who cannot see them.
 
-The system is built around a **React + Vite** frontend and a **FastAPI** backend, with GroqCloud powering vision analysis.
+It uses a **two-stage anti-hallucination AI pipeline** paired with **FAISS dense-vector RAG** and a **voice-first accessible React Studio**:
+
+1. **Stage 1 — Vision Extraction (`fast_model_engine.py`)**: Extracts all visible text, labels, numbers, units, objects, wiring/connections, spatial relationships, and uncertainties into a strict structured JSON schema (`OMNI_STEM_SCHEMA`) using GroqCloud Vision (`qwen/qwen3.8-27b`).
+2. **Stage 2 — Spoken Reasoning (`reasoning_engine.py`)**: Reads the structured JSON + FAISS-retrieved textbook prose (never the raw image) and generates spoken-language explanations, spatial walkthroughs, and step-by-step calculations using GroqCloud (`openai/gpt-oss-20b`).
 
 ---
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        React Frontend                           │
-│   Sidebar (sessions, upload) │ Chat Workspace │ Voice I/O       │
-└─────────────────────┬───────────────────────────────────────────┘
-                      │  HTTP (FastAPI on :8000)
-┌─────────────────────▼───────────────────────────────────────────┐
-│                       FastAPI Backend                           │
-│                                                                 │
-│  ┌──────────────────┐   ┌──────────────────┐   ┌─────────────┐  │
-│  │ Ingestion Engine │   │ Reasoning Engine │   │ Voice Layer │  │
-│  │ (PDF/DOCX/Image) │   │ (GroqCloud LLM)  │   │ Whisper+TTS │  │
-│  └──────────────────┘   └──────────────────┘   └─────────────┘  │
-│           │                      │                              │
-│  ┌──────────────────┐   ┌──────────────────┐                    │
-│  │ Fast Model Engine│   │  Session Store   │                    │
-│  │  (Vision / Groq) │   │  (JSON on disk)  │                    │
-│  └──────────────────┘   └──────────────────┘                    │
-└─────────────────────────────────────────────────────────────────┘
+```text
+┌──────────────────────────────────────────────────────────────────────────┐
+│                        React + Vite Frontend (:3000)                     │
+│  Sidebar (sessions, upload) │ NeonVoiceOrb │ Chat & AudioPlayer │ PTT   │
+└────────────────────────────────────┬─────────────────────────────────────┘
+                                     │ HTTP REST (FastAPI on :8000)
+┌────────────────────────────────────▼─────────────────────────────────────┐
+│                           FastAPI Backend                                │
+│                                                                          │
+│  ┌────────────────────┐   ┌────────────────────┐   ┌──────────────────┐  │
+│  │  Ingestion Engine  │   │  Reasoning Engine  │   │   Voice Layer    │  │
+│  │  PDF / DOCX / Img  │   │   GroqCloud LLM    │   │ Whisper + gTTS   │  │
+│  └─────────┬──────────┘   └─────────┬──────────┘   └──────────────────┘  │
+│            │                        │                                    │
+│  ┌─────────▼──────────┐   ┌─────────▼──────────┐   ┌──────────────────┐  │
+│  │ Fast Model Engine  │   │   Memory Engine    │   │  Session Store   │  │
+│  │ (Groq Vision JSON) │   │ (FAISS + MiniLM)   │   │  (backend/chats) │  │
+│  └────────────────────┘   └────────────────────┘   └──────────────────┘  │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
 ## Features
 
-### 📄 Document Ingestion
-- Accepts **PDF**, **DOCX**, **PNG**, **JPG/JPEG** uploads
-- Extracts embedded images from PDF/DOCX pages via **PyMuPDF**
-- MD5-based deduplication caches already-processed visuals (skips re-analysis)
-- Stores extracted text + visual metadata in a per-session JSON file
+### Document & Diagram Ingestion
+- Accepts **PDF**, **DOCX**, **PNG**, **JPG/JPEG** uploads.
+- Extracts full text and embedded images via **PyMuPDF (`fitz`)** and **python-docx**.
+- **MD5 deduplication**: Caches extracted vision JSON in `backend/layout_cache/` so previously analyzed diagrams are served immediately without duplicate API calls.
+- **Automatic asset cleanup**: Extracted images stored in `temp_assets/` are automatically cleaned up when their chat session is deleted (unless referenced by another active session).
 
-### 🧠 Two-Stage AI Pipeline
-1. **Vision Extraction** (`fast_model_engine.py`) — calls GroqCloud's vision model to produce a structured JSON description of each diagram/image. The JSON faithfully captures text, labels, numbers, units, connections, spatial relationships, and uncertainties — no hallucination allowed.
-2. **Reasoning Engine** (`reasoning_engine.py`) — a second GroqCloud call that reads the JSON (not the image) and answers the student's question with spoken-language explanations, worked examples, and STEM concept teaching.
+### Dense Vector RAG & Conversational Memory
+- **FAISS + SentenceTransformers (`memory_engine.py`)**: Encodes document prose chunks (~500 chars with 100-char overlap) and conversation turns into 384-dimensional vectors using `all-MiniLM-L6-v2` and indexes them in `FAISS IndexFlatL2`.
+- **Per-session persistence**: Chat histories and document metadata are saved as JSON files in `backend/chats/`.
 
-### 💬 Session Management
-- Multi-session chat history stored as JSON files in `backend/chats/`
-- Sessions grouped by date (Today / Yesterday / Previous 7 Days / Older)
-- Create, rename, delete, and switch sessions from the sidebar
-- Full conversation history persists between page reloads
+### Voice I/O & Accessibility
+- **Push-to-Talk (`Spacebar` or Orb click)**: Hold `Spacebar` anywhere outside text inputs (or click the **NeonVoiceOrb**) to record; releasing sends the audio to `/api/transcribe`. Pressing `Spacebar` immediately interrupts any active TTS playback.
+- **Speech-to-Text**: Local `faster-whisper` (`tiny`, `int8`, CPU) transcribes voice questions.
+- **Text-to-Speech**: `gTTS` streams MP3 spoken explanations to an inline `AudioPlayer` with `1x` / `1.25x` / `1.5x` playback speed controls.
+- **Screen Reader & Earcons**: Assertive `aria-live` announcements (`AccessibilityContext.jsx`) and synthesized Web Audio API sound cues (`audioCues.js`) for mic open, processing, success, and error states.
+- **Tactile Keyboard Shortcuts & Large Print**: Quick-action keys `[1]`–`[4]` on the welcome screen and an `A+ Font` (`XL Text`) toggle in the header.
 
-### 🎤 Voice I/O
-- **Voice recording**: Click the mic button to record, stop to transcribe
-- **Push-to-Talk**: Hold `Spacebar` to record voice input inline
-- **Transcription**: `faster-whisper` (tiny model, `int8` quantized, CPU) converts audio to text
-- **Text-to-Speech**: `gTTS` streams MP3 audio of AI responses back to the browser
-
-### ♿ Accessibility & Audio Feedback
-- **Screen Reader Announcements**: Live assertive ARIA regions (`AccessibilityContext`) announce recording status, incoming responses, and document uploads
-- **Auditory Feedback (Earcons)**: Synthesized sound cues (`audioCues.js` via Web Audio API) signal recording start/stop, processing states, and errors without relying on visual feedback
-- **Audio Playback**: Inline audio player (`AudioPlayer`) for streaming and replaying spoken explanations
-
-### 🎨 Rich Frontend UI
-- **React 19** with **Vite 8** build tooling
-- **TailwindCSS v4** for styling
-- **KaTeX** for LaTeX math rendering inside chat messages
-- **react-markdown** + **remark-gfm** for full Markdown support in responses
-- **react-syntax-highlighter** for code blocks
-- **Radix UI** dialogs and tooltips
-- **Sonner** toast notifications
-- Collapsible sidebar with light / dark / system theme toggle
+### Frontend UI
+- **React 19** + **Vite 8** + **TailwindCSS v4**
+- **NeonVoiceOrb**: HTML5 Canvas 20-layer animated fluid ribbon ring reflecting `idle`, `recording`, `processing`, and `speaking` states.
+- **Rich STEM Rendering**: `react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex` (LaTeX math), `react-syntax-highlighter` (Prism code blocks), `lucide-react` icons, and `sonner` toast notifications.
 
 ---
 
 ## Project Structure
 
-```
+```text
 Omni-Stem-Lite/
 ├── backend/
-│   ├── main.py                     # FastAPI app — API routing, endpoints, & CORS
-│   ├── fast_model_engine.py        # Vision extraction via GroqCloud (diagram JSON)
-│   ├── reasoning_engine.py         # Reasoning & explanation engine via GroqCloud LLM
-│   ├── ingestion_engine.py         # PDF/DOCX/image parsing, image extraction & cache
-│   ├── image_processor.py          # Image preprocessing, format conversion, & base64
-│   ├── pdf_processor.py            # PDF rendering & page-level text extraction
-│   ├── voice_engine.py             # Audio transcription (Whisper) & TTS helpers
-│   ├── memory_engine.py            # (Legacy) FAISS vector memory & embeddings
-│   ├── chats/                      # Session JSON storage (auto-created)
-│   ├── layout_cache/               # Diagram analysis JSON cache (auto-created)
-│   ├── processed_images/           # Extracted diagram images cache (auto-created)
-│   ├── temp_assets/                # Sample test images & diagrams
-│   └── setup.bat                   # Windows development setup helper
+│   ├── main.py                     # FastAPI app, routes, CORS, Whisper & gTTS endpoints
+│   ├── fast_model_engine.py        # GroqCloud Vision extraction + OMNI_STEM_SCHEMA
+│   ├── reasoning_engine.py         # GroqCloud LLM spoken-language reasoning + context builder
+│   ├── ingestion_engine.py         # PDF/DOCX/Image parsing, MD5 cache, & asset cleanup
+│   ├── memory_engine.py            # FAISS IndexFlatL2 + all-MiniLM-L6-v2 vector RAG engine
+│   ├── image_processor.py          # Standalone image upscaling/tiling utility
+│   ├── pdf_processor.py            # Standalone 300-DPI PDF rendering utility
+│   ├── chats/                      # Per-session JSON history (runtime, gitignored)
+│   └── layout_cache/               # Vision JSON cache & FAISS index (runtime, gitignored)
 ├── frontend-react/
-│   ├── public/                     # Static web assets (favicons, icons)
+│   ├── public/
+│   │   └── favicon.svg
 │   ├── src/
-│   │   ├── assets/                 # UI graphics, logos, & illustrations
 │   │   ├── components/
-│   │   │   ├── chat/               # Chat UI components
-│   │   │   │   ├── AssistantMessage.jsx   # AI message bubble with TTS audio player
-│   │   │   │   ├── ChatComposer.jsx       # Input bar, mic button, & file upload
-│   │   │   │   ├── ChatHeader.jsx         # Header bar with session title & actions
-│   │   │   │   ├── ChatWorkspace.jsx      # Main scrollable conversation view
-│   │   │   │   ├── MarkdownRenderer.jsx   # Markdown, LaTeX math, & code highlighting
-│   │   │   │   ├── MessageList.jsx        # Message history container
-│   │   │   │   ├── TypingIndicator.jsx    # Loading / thinking state indicator
-│   │   │   │   ├── UserMessage.jsx        # Student message bubble
-│   │   │   │   └── WelcomeScreen.jsx      # Empty state with feature highlights
-│   │   │   ├── layout/             # Application layout components
-│   │   │   │   ├── AppShell.jsx           # Master responsive container
-│   │   │   │   └── Sidebar.jsx            # Session history, document status, theme toggle
-│   │   │   └── voice/              # Audio playback components
-│   │   │       └── AudioPlayer.jsx        # Audio controller for TTS responses
-│   │   ├── contexts/               # React Context providers
-│   │   │   ├── AccessibilityContext.jsx   # Live ARIA region for screen reader updates
-│   │   │   ├── ChatContext.jsx            # Active session state & messaging logic
-│   │   │   └── ThemeContext.jsx           # Dark / Light / System theme provider
-│   │   ├── hooks/                  # Custom React hooks
-│   │   │   └── usePushToTalk.js           # Push-to-Talk keyboard listener (Spacebar)
-│   │   ├── services/
-│   │   │   └── api.js                     # REST API client for backend communication
-│   │   ├── utils/
-│   │   │   └── audioCues.js               # Web Audio API sound feedback (mic, status)
-│   │   ├── App.jsx                 # Top-level React component tree
-│   │   ├── index.css               # TailwindCSS v4 and global theme styling
-│   │   └── main.jsx                # Application bootstrap entry point
-│   ├── index.html                  # HTML entry point
-│   ├── package.json                # Frontend dependencies & npm scripts
-│   ├── vite.config.js              # Vite configuration & dev server proxy
-│   └── .oxlintrc.json              # Oxlint linter configuration
-├── create_test_pdf.py              # Helper to generate synthetic test PDFs with diagrams
-├── test_ingestion.py               # Ingestion pipeline validation script
+│   │   │   ├── chat/               # ChatHeader, ChatWorkspace, ChatComposer, MessageList,
+│   │   │   │                       # AssistantMessage, UserMessage, WelcomeScreen,
+│   │   │   │                       # MarkdownRenderer, TypingIndicator
+│   │   │   ├── layout/             # AppShell, Sidebar
+│   │   │   └── voice/              # NeonVoiceOrb, AudioPlayer
+│   │   ├── contexts/               # AccessibilityContext, ChatContext, ThemeContext
+│   │   ├── hooks/                  # usePushToTalk
+│   │   ├── services/               # api.js (FastAPI REST client)
+│   │   ├── utils/                  # audioCues.js (Web Audio earcons)
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   └── main.jsx
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.js              # Dev server on port 3000 + /api proxy
+│   └── .oxlintrc.json
+├── Sample_images/                  # Sample STEM diagrams for testing
+├── docs/                           # Project documentation & reports
+├── temp_assets/                    # Extracted session images (runtime, gitignored)
+├── temp_uploads/                   # Transient upload staging (runtime, gitignored)
 ├── requirements.txt                # Python backend dependencies
-├── .env.example                    # Environment variable configuration template
-└── temp_uploads/                   # Transient document upload staging (auto-created)
+├── .env.example                    # Environment variable template
+└── .gitignore
 ```
 
 ---
@@ -146,146 +116,85 @@ Omni-Stem-Lite/
 ## API Endpoints
 
 | Method | Path | Description |
-|--------|------|-------------|
+|---|---|---|
 | `GET` | `/` | Health check |
-| `GET` | `/api/sessions` | List all chat sessions |
-| `GET` | `/api/sessions/{id}` | Get session history + doc summary |
-| `DELETE` | `/api/sessions/{id}` | Delete a session |
-| `PATCH` | `/api/sessions/{id}/rename` | Rename a session |
-| `POST` | `/api/ingest` | Upload & ingest a document into a session |
-| `POST` | `/api/chat` | Send a message, get an AI response |
-| `POST` | `/api/transcribe` | Transcribe audio to text (Whisper) |
-| `POST` | `/api/tts` | Convert text to MP3 audio (gTTS) |
-| `POST` | `/api/analyze` | (Legacy) Direct image analysis |
+| `GET` | `/api/sessions` | List all saved chat sessions |
+| `GET` | `/api/sessions/{session_id}` | Get session messages and document summary |
+| `DELETE` | `/api/sessions/{session_id}` | Delete a session and clean up unreferenced `temp_assets/` |
+| `PATCH` | `/api/sessions/{session_id}/rename` | Rename a session |
+| `POST` | `/api/ingest` | Upload & ingest a PDF, DOCX, or image into a session |
+| `POST` | `/api/chat` | Send a query and receive a grounded spoken-style response |
+| `POST` | `/api/transcribe` | Transcribe uploaded audio via `faster-whisper` |
+| `POST` | `/api/tts` | Convert response text to an MP3 audio stream via `gTTS` |
+| `POST` | `/api/analyze` | Legacy direct image analysis endpoint |
 
 ---
 
 ## Setup & Running
 
 ### Prerequisites
-- Python 3.10+
-- Node.js 18+
-- A [GroqCloud API key](https://console.groq.com/keys)
+- **Python 3.10+**
+- **Node.js 18+**
+- A **[GroqCloud API key](https://console.groq.com/keys)**
 
-### 1. Clone & configure environment
+### 1. Clone & Configure Environment
 
 ```bash
 git clone <repo-url>
 cd Omni-Stem-Lite
 
-# Copy and fill in your API key
+# Copy template and add your GroqCloud API key
 cp .env.example .env
-# Edit .env:  GROQ_API_KEY=your_key_here
+# Edit .env -> GROQ_API_KEY=your_key_here
 ```
 
-### 2. Backend
+### 2. Start the Backend
 
 ```bash
-# Create virtual environment
+# Create and activate virtual environment
 python -m venv venv
-venv\Scripts\activate       # Windows
-# source venv/bin/activate  # macOS/Linux
+venv\Scripts\activate         # Windows
+# source venv/bin/activate    # macOS/Linux
 
-# Install dependencies
+# Install Python dependencies
 pip install -r requirements.txt
 
-# Start the API server
+# Run FastAPI server on port 8000
 uvicorn backend.main:app --reload --port 8000
 ```
 
-> The backend auto-creates `backend/chats/`, `backend/layout_cache/`, and `temp_uploads/` on first run.
+> On startup, the backend automatically creates `backend/chats/`, `backend/layout_cache/`, `temp_assets/`, and `temp_uploads/` if they do not exist.
 
-### 3. Frontend
+### 3. Start the Frontend
 
 ```bash
 cd frontend-react
 npm install
 npm run dev
-# Open http://localhost:5173
 ```
+
+Open **http://localhost:3000** in your browser.
 
 ---
 
 ## Environment Variables
 
 | Variable | Required | Description |
-|----------|----------|-------------|
-| `GROQ_API_KEY` | **Yes** | GroqCloud API key for vision & reasoning |
-| `COLAB_API_URL` | No (legacy) | Formerly used for a Colab GPU bridge; no longer needed |
+|---|---|---|
+| `GROQ_API_KEY` | **Yes** | GroqCloud API key used by both vision extraction and reasoning |
+| `COLAB_API_URL` | No (legacy) | Legacy Colab bridge URL; ignored by GroqCloud vision inference |
 
 ---
 
-## Tech Stack
+## Known Limitations
 
-### Backend
-| Package | Purpose |
-|---------|---------|
-| FastAPI + Uvicorn | REST API server |
-| PyMuPDF (fitz) | PDF text & image extraction |
-| python-docx | DOCX text & image extraction |
-| Pillow | Image pre-processing |
-| groq >= 0.9.0 | GroqCloud SDK (vision + LLM) |
-| faster-whisper | Local speech-to-text (Whisper tiny, int8) |
-| gTTS | Google Text-to-Speech |
-| faiss-cpu | Vector store (legacy memory engine) |
-| sentence-transformers | Embeddings (legacy memory engine) |
-| python-dotenv | .env loading |
-
-### Frontend
-| Package | Purpose |
-|---------|---------|
-| React 19 + Vite 8 | UI framework + build |
-| TailwindCSS v4 | Styling |
-| KaTeX + rehype-katex | Math rendering |
-| react-markdown + remark-gfm | Markdown chat messages |
-| react-syntax-highlighter | Code block highlighting |
-| Radix UI | Accessible dialog & tooltip primitives |
-| lucide-react | Icon set |
-| Sonner | Toast notifications |
-| uuid | Session ID generation |
-
----
-
-## How It Works — End to End
-
-```
-User uploads PDF
-      │
-      ▼
-ingestion_engine.py
-  ├─ Extracts full text (PyMuPDF / python-docx)
-  ├─ Extracts embedded images
-  └─ For each image:
-       ├─ Compute MD5 hash
-       ├─ If hash cached → skip (cache hit)
-       └─ If new → call fast_model_engine.py
-                    └─ GroqCloud Vision API
-                         → Structured JSON description
-                              (stored in layout_cache/)
-
-User asks a question
-      │
-      ▼
-reasoning_engine.py
-  ├─ Loads session JSON (text + visual JSON cache)
-  ├─ Builds context prompt with text + diagram descriptions
-  └─ Calls GroqCloud LLM
-       → Spoken-language explanation + worked examples
-            → Returned to frontend
-```
-
----
-
-## Known Limitations / Notes
-
-- **No real-time streaming**: Chat responses are returned as a single payload after the LLM finishes.
-- **Single document per session**: Uploading a new document overwrites the previous one's context in the session.
-- **Whisper runs on CPU**: Transcription may be slow on machines without GPU; the `tiny` model is used to minimize latency.
-- **FAISS memory engine** (`memory_engine.py`) is a legacy module and is not actively used in the current chat pipeline.
-- **`COLAB_API_URL`** is present in the codebase for backward compatibility but is no longer functionally required.
+- **No token streaming**: `/api/chat` returns the complete response in a single JSON payload once Groq finishes.
+- **Single active document per session**: Uploading a new document to an existing session replaces that session's previous document context.
+- **Multi-image PDF rate-limit delay**: `ingestion_engine.py` pauses 60 seconds between uncached images in multi-image documents to respect Groq per-minute token limits.
+- **CPU Whisper latency**: `faster-whisper` (`tiny`, `int8`) runs on CPU by default.
 
 ---
 
 ## License
 
-This project is for educational / research use. See individual dependency licenses for third-party packages.
+For educational and research use. See third-party package licenses for individual dependencies.

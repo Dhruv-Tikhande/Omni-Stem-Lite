@@ -13,11 +13,11 @@ import json
 # Import engines (handles both root and backend/ run contexts)
 try:
     from fast_model_engine import analyze_diagram_remote
-    from ingestion_engine import ingest_document
+    from ingestion_engine import ingest_document, cleanup_session_assets
     from reasoning_engine import generate_accessible_response
 except ImportError:
     from backend.fast_model_engine import analyze_diagram_remote
-    from backend.ingestion_engine import ingest_document
+    from backend.ingestion_engine import ingest_document, cleanup_session_assets
     from backend.reasoning_engine import generate_accessible_response
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -135,12 +135,21 @@ def get_session(session_id: str):
 
 @app.delete("/api/sessions/{session_id}")
 def delete_session(session_id: str):
-    """Delete a session file permanently."""
+    """Delete a session file permanently and clean up its unreferenced temp_assets."""
     path = os.path.join(CHATS_DIR, f"{session_id}.json")
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found.")
+
+    session_data = {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            session_data = json.load(f)
+    except Exception:
+        session_data = {}
+
     os.remove(path)
-    return {"status": "deleted", "session_id": session_id}
+    removed_assets = cleanup_session_assets(session_data)
+    return {"status": "deleted", "session_id": session_id, "removed_assets": removed_assets}
 
 
 @app.patch("/api/sessions/{session_id}/rename")
@@ -178,7 +187,8 @@ async def transcribe_audio(file: UploadFile = File(...)):
     if not _whisper_available:
         raise HTTPException(status_code=503, detail="Whisper model not available.")
 
-    temp_path = f"temp_uploads/audio_{file.filename}"
+    safe_name = os.path.basename(file.filename or "recording.webm")
+    temp_path = os.path.join(TEMP_UPLOADS_DIR, f"audio_{safe_name}")
     with open(temp_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
@@ -295,7 +305,8 @@ async def analyze_diagram(
     if not COLAB_API_URL:
         raise HTTPException(status_code=500, detail="COLAB_API_URL is missing.")
 
-    temp_path = f"temp_uploads/{image.filename}"
+    safe_name = os.path.basename(image.filename or "upload.png")
+    temp_path = os.path.join(TEMP_UPLOADS_DIR, safe_name)
     with open(temp_path, "wb") as buffer:
         shutil.copyfileobj(image.file, buffer)
 

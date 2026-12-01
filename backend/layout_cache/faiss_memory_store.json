@@ -1,0 +1,14 @@
+[
+  {
+    "text": "Session: d3bcd72d-dca3-4a23-95b2-231001461141 | Context:  | User asked: Tell me about the image | AI answered: The image shows one simple math expression on a plain white background. It is written in a serif style. On the left side of the line is the word “Precision”, followed by an equal sign. To the right of the equal sign is a fraction. The top part of the fraction – the numerator – is the two letters “TP”. The bottom part – the denominator – is written as “TP + FP”, with the plus sign between the two. The fraction is shown vertically, so the numerator sits directly above the denominator. That’s the whole content of the picture.",
+    "session_id": "d3bcd72d-dca3-4a23-95b2-231001461141",
+    "doc_name": "conversational_memory",
+    "type": "interaction"
+  },
+  {
+    "text": "Session: d3bcd72d-dca3-4a23-95b2-231001461141 | Context:  | User asked: Where does this Formula get used mostly, tell me in single line. | AI answered: This formula is mainly used in machine‑learning classification to measure how many of the items a model predicts as positive are actually positive.",
+    "session_id": "d3bcd72d-dca3-4a23-95b2-231001461141",
+    "doc_name": "conversational_memory",
+    "type": "interaction"
+  }
+]

@@ -1,29 +1,25 @@
+import { Brain } from 'lucide-react';
+
 export default function TypingIndicator() {
   return (
-    <div style={{ display: 'flex', gap: '12px', padding: '16px 24px' }}>
-      <div style={{
-        width: 28, height: 28, borderRadius: 'var(--radius-md)',
-        background: 'var(--color-accent-subtle)', color: 'var(--color-accent)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        flexShrink: 0,
-      }}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2L12 6M12 18L12 22M4.93 4.93L7.76 7.76M16.24 16.24L19.07 19.07M2 12L6 12M18 12L22 12M4.93 19.07L7.76 16.24M16.24 7.76L19.07 4.93" /></svg>
+    <div className="flex items-center gap-3 py-4 animate-fade-in" aria-live="polite" aria-label="Omni-STEM is reasoning">
+      <div className="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 text-sky-400 flex items-center justify-center shrink-0 shadow-md">
+        <Brain size={16} className="animate-pulse" />
       </div>
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: '6px',
-        padding: '12px 16px', borderRadius: 'var(--radius-md)',
-        background: 'var(--color-bg-elevated)',
-      }}>
-        {[0, 1, 2].map(i => (
-          <div
-            key={i}
-            style={{
-              width: 7, height: 7, borderRadius: '50%',
-              background: 'var(--color-text-tertiary)',
-              animation: `pulse-dot 1.4s ease-in-out ${i * 0.2}s infinite`,
-            }}
-          />
-        ))}
+
+      <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#161F30] border border-slate-700/80 text-xs text-slate-200 shadow-md">
+        <span className="font-semibold text-sky-300">Grounding STEM Schema</span>
+        <div className="flex items-center gap-1.5 ml-1">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="w-2 h-2 rounded-full bg-teal-400"
+              style={{
+                animation: `pulse-dot 1.2s ease-in-out ${i * 0.2}s infinite`,
+              }}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );
